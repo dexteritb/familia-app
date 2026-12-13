@@ -271,7 +271,8 @@
       const li = document.createElement('li');
       li.className = 'event-item';
       const d = effDate(ev);
-      const dateLabel = new Date(d + 'T' + (ev.time || '00:00')).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + (ev.time ? ' · ' + ev.time : '');
+      const dateLabel = (ev.recurrence !== 'once' ? 'Próx.: ' : '') +
+        new Date(d + 'T' + (ev.time || '00:00')).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + (ev.time ? ' · ' + ev.time : '');
       li.innerHTML = `
         <div class="row1">
           <div class="title"></div>

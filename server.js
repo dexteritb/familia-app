@@ -133,12 +133,12 @@ function addDaysISO(iso, days) {
   return d.toISOString().slice(0, 10);
 }
 
-// Expande eventos "uma vez / semanal / mensal" em ocorrências concretas dentro
-// de uma janela (padrão: 60 dias atrás até 365 dias à frente), pra não listar
-// infinitas datas de eventos recorrentes antigos.
+// Um evento recorrente ("semanal"/"mensal") aparece como UMA linha só na agenda
+// (com a etiqueta de recorrência), não uma linha por ocorrência futura. A data
+// mostrada é a da próxima ocorrência a partir de hoje.
 app.get('/api/events', requireAuth, (req, res) => {
-  const from = req.query.from || addDaysISO(todayISO(), -60);
-  const to = req.query.to || addDaysISO(todayISO(), 365);
+  const today = todayISO();
+  const horizon = addDaysISO(today, 730); // até 2 anos à frente, só pra achar a "próxima"
 
   const rows = db.prepare(`
     SELECT e.*, u.name AS owner_name, u.color AS owner_color
@@ -146,15 +146,15 @@ app.get('/api/events', requireAuth, (req, res) => {
     WHERE e.visibility = 'shared' OR e.owner_id = ?
   `).all(req.user.id);
 
-  const occurrences = [];
-  for (const ev of rows) {
-    const dates = expandOccurrences(ev, from, to);
-    for (const date of dates) {
-      occurrences.push({ ...ev, effective_date: date, is_recurring: ev.recurrence !== 'once' });
+  const events = rows.map(ev => {
+    if (ev.recurrence === 'once') {
+      return { ...ev, effective_date: ev.date, is_recurring: false };
     }
-  }
-  occurrences.sort((a, b) => (a.effective_date + (a.time || '')).localeCompare(b.effective_date + (b.time || '')));
-  res.json({ events: occurrences });
+    const next = expandOccurrences(ev, today, horizon)[0];
+    return { ...ev, effective_date: next || ev.date, is_recurring: true };
+  });
+  events.sort((a, b) => (a.effective_date + (a.time || '')).localeCompare(b.effective_date + (b.time || '')));
+  res.json({ events });
 });
 
 app.post('/api/events', requireAuth, (req, res) => {
