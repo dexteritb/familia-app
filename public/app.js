@@ -252,7 +252,7 @@
     });
   });
 
-  const RECUR_LABEL = { weekly: '🔁 Toda semana', monthly: '🔁 Todo mês' };
+  const RECUR_LABEL = { weekly: 'Toda semana', monthly: 'Todo mês' };
 
   function renderEvents() {
     const list = $('#event-list');

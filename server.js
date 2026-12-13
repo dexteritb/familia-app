@@ -73,7 +73,8 @@ app.post('/api/register', h(async (req, res) => {
   const existing = await db.get('SELECT id FROM users WHERE username = ?', [username.toLowerCase()]);
   if (existing) return res.status(409).json({ error: 'usuario_existe' });
 
-  const colors = ['#4f7cff', '#ff6b6b', '#2ecc71', '#f5a623', '#9b59b6', '#16a0a0', '#e84393', '#636e72'];
+  // Paleta neutra e discreta (tons dessaturados) em vez de cores vibrantes por pessoa
+  const colors = ['#7c8aa3', '#8a8378', '#7c9389', '#93838a', '#7f8378', '#848a93', '#9a8c7c', '#6f7b84'];
   const countRow = await db.get('SELECT COUNT(*) AS c FROM users', []);
   const color = colors[Number(countRow.c) % colors.length];
 
