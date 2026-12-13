@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS events (
   date TEXT NOT NULL,
   time TEXT,
   visibility TEXT NOT NULL DEFAULT 'shared', -- 'shared' | 'private'
+  recurrence TEXT NOT NULL DEFAULT 'once', -- 'once' | 'weekly' | 'monthly'
+  adjust_business_day INTEGER NOT NULL DEFAULT 0, -- só vale para 'monthly'
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -53,5 +55,14 @@ CREATE TABLE IF NOT EXISTS photos (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 `);
+
+// Migração leve para bancos já existentes (deploys anteriores a este recurso).
+const eventCols = db.prepare("PRAGMA table_info(events)").all().map(c => c.name);
+if (!eventCols.includes('recurrence')) {
+  db.exec("ALTER TABLE events ADD COLUMN recurrence TEXT NOT NULL DEFAULT 'once'");
+}
+if (!eventCols.includes('adjust_business_day')) {
+  db.exec("ALTER TABLE events ADD COLUMN adjust_business_day INTEGER NOT NULL DEFAULT 0");
+}
 
 module.exports = db;

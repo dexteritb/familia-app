@@ -116,6 +116,19 @@
       <label class="radio-row">
         <input type="radio" name="event-visibility" value="private"> Só para mim
       </label>
+
+      <label class="field-label">Repetir</label>
+      <select id="event-recurrence">
+        <option value="once">Uma vez</option>
+        <option value="weekly">Toda semana</option>
+        <option value="monthly">Todo mês</option>
+      </select>
+
+      <label id="event-adjust-row" class="radio-row hidden">
+        <input type="checkbox" id="event-adjust" checked>
+        Se cair sábado, domingo ou feriado, mover para o próximo dia útil (segunda ou dia útil seguinte)
+      </label>
+
       <div class="modal-actions">
         <button type="button" id="event-cancel" class="secondary-btn">Cancelar</button>
         <button type="submit" class="primary-btn">Salvar</button>

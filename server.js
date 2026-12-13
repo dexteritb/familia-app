@@ -7,6 +7,7 @@ const cookieSession = require('cookie-session');
 const multer = require('multer');
 const { Server } = require('socket.io');
 const db = require('./db');
+const { expandOccurrences } = require('./recurrence');
 
 const PORT = process.env.PORT || 3000;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'troque-esta-chave-em-producao';
@@ -125,24 +126,47 @@ app.get('/api/locations', requireAuth, (req, res) => {
 });
 
 // ---------- Agenda (eventos compartilhados e individuais) ----------
+function todayISO() { return new Date().toISOString().slice(0, 10); }
+function addDaysISO(iso, days) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Expande eventos "uma vez / semanal / mensal" em ocorrências concretas dentro
+// de uma janela (padrão: 60 dias atrás até 365 dias à frente), pra não listar
+// infinitas datas de eventos recorrentes antigos.
 app.get('/api/events', requireAuth, (req, res) => {
+  const from = req.query.from || addDaysISO(todayISO(), -60);
+  const to = req.query.to || addDaysISO(todayISO(), 365);
+
   const rows = db.prepare(`
     SELECT e.*, u.name AS owner_name, u.color AS owner_color
     FROM events e JOIN users u ON u.id = e.owner_id
     WHERE e.visibility = 'shared' OR e.owner_id = ?
-    ORDER BY e.date, e.time
   `).all(req.user.id);
-  res.json({ events: rows });
+
+  const occurrences = [];
+  for (const ev of rows) {
+    const dates = expandOccurrences(ev, from, to);
+    for (const date of dates) {
+      occurrences.push({ ...ev, effective_date: date, is_recurring: ev.recurrence !== 'once' });
+    }
+  }
+  occurrences.sort((a, b) => (a.effective_date + (a.time || '')).localeCompare(b.effective_date + (b.time || '')));
+  res.json({ events: occurrences });
 });
 
 app.post('/api/events', requireAuth, (req, res) => {
-  const { title, notes, date, time, visibility } = req.body || {};
+  const { title, notes, date, time, visibility, recurrence, adjustBusinessDay } = req.body || {};
   if (!title || !date) return res.status(400).json({ error: 'campos_faltando' });
   const vis = visibility === 'private' ? 'private' : 'shared';
+  const rec = ['once', 'weekly', 'monthly'].includes(recurrence) ? recurrence : 'once';
+  const adjust = rec === 'monthly' && !!adjustBusinessDay ? 1 : 0;
   const info = db.prepare(`
-    INSERT INTO events (owner_id, title, notes, date, time, visibility)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(req.user.id, title.trim(), notes || null, date, time || null, vis);
+    INSERT INTO events (owner_id, title, notes, date, time, visibility, recurrence, adjust_business_day)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(req.user.id, title.trim(), notes || null, date, time || null, vis, rec, adjust);
   const event = db.prepare(`
     SELECT e.*, u.name AS owner_name, u.color AS owner_color
     FROM events e JOIN users u ON u.id = e.owner_id WHERE e.id = ?

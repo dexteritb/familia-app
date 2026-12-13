@@ -252,10 +252,13 @@
     });
   });
 
+  const RECUR_LABEL = { weekly: '🔁 Toda semana', monthly: '🔁 Todo mês' };
+
   function renderEvents() {
     const list = $('#event-list');
     list.innerHTML = '';
-    let evs = [...eventsCache].sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    const effDate = (e) => e.effective_date || e.date;
+    let evs = [...eventsCache].sort((a, b) => (effDate(a) + (a.time || '')).localeCompare(effDate(b) + (b.time || '')));
     if (currentFilter === 'shared') evs = evs.filter(e => e.visibility === 'shared');
     if (currentFilter === 'mine') evs = evs.filter(e => e.owner_id === me.id);
 
@@ -267,7 +270,8 @@
     evs.forEach(ev => {
       const li = document.createElement('li');
       li.className = 'event-item';
-      const dateLabel = new Date(ev.date + 'T' + (ev.time || '00:00')).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + (ev.time ? ' · ' + ev.time : '');
+      const d = effDate(ev);
+      const dateLabel = new Date(d + 'T' + (ev.time || '00:00')).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + (ev.time ? ' · ' + ev.time : '');
       li.innerHTML = `
         <div class="row1">
           <div class="title"></div>
@@ -276,6 +280,7 @@
         <div class="notes"></div>
         <div>
           <span class="tag"></span>
+          <span class="tag recur-tag"></span>
           <span class="owner"></span>
         </div>
       `;
@@ -283,10 +288,13 @@
       li.querySelector('.date').textContent = dateLabel;
       li.querySelector('.notes').textContent = ev.notes || '';
       li.querySelector('.tag').textContent = ev.visibility === 'shared' ? '👪 Família' : '🔒 Só eu';
+      const recurTag = li.querySelector('.recur-tag');
+      if (RECUR_LABEL[ev.recurrence]) recurTag.textContent = RECUR_LABEL[ev.recurrence]; else recurTag.remove();
       li.querySelector('.owner').textContent = ev.owner_id === me.id ? '' : `por ${ev.owner_name}`;
       if (ev.owner_id === me.id) {
         const del = document.createElement('button');
         del.className = 'del-btn'; del.textContent = '🗑️';
+        del.title = ev.recurrence !== 'once' ? 'Excluir toda a série' : 'Excluir';
         del.addEventListener('click', async () => {
           await api('/api/events/' + ev.id, { method: 'DELETE' });
           eventsCache = eventsCache.filter(x => x.id !== ev.id);
@@ -300,9 +308,14 @@
 
   $('#new-event-btn').addEventListener('click', () => $('#event-modal').classList.remove('hidden'));
   $('#event-cancel').addEventListener('click', () => $('#event-modal').classList.add('hidden'));
+  $('#event-recurrence').addEventListener('change', () => {
+    const isMonthly = $('#event-recurrence').value === 'monthly';
+    $('#event-adjust-row').classList.toggle('hidden', !isMonthly);
+  });
   $('#event-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const visibility = document.querySelector('input[name=event-visibility]:checked').value;
+    const recurrence = $('#event-recurrence').value;
     await api('/api/events', {
       method: 'POST',
       body: {
@@ -310,11 +323,14 @@
         date: $('#event-date').value,
         time: $('#event-time').value,
         notes: $('#event-notes').value,
-        visibility
+        visibility,
+        recurrence,
+        adjustBusinessDay: recurrence === 'monthly' ? $('#event-adjust').checked : false
       }
     });
     $('#event-modal').classList.add('hidden');
     $('#event-form').reset();
+    $('#event-adjust-row').classList.add('hidden');
     await loadEvents();
   });
 
