@@ -117,12 +117,15 @@ app.get('/api/family', ...auth(async (req, res) => {
 app.post('/api/location', ...auth(async (req, res) => {
   const { lat, lng, label, accuracy } = req.body || {};
   const now = new Date().toISOString();
+  // Atualizações automáticas (só GPS, sem label) não apagam o texto do local que a pessoa escolheu.
   await db.run(`
     INSERT INTO locations (user_id, lat, lng, label, accuracy, updated_at)
     VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET lat=excluded.lat, lng=excluded.lng, label=excluded.label, accuracy=excluded.accuracy, updated_at=excluded.updated_at
+    ON CONFLICT(user_id) DO UPDATE SET lat=excluded.lat, lng=excluded.lng, accuracy=excluded.accuracy, updated_at=excluded.updated_at,
+      label=COALESCE(excluded.label, locations.label)
   `, [req.user.id, lat ?? null, lng ?? null, label ?? null, accuracy ?? null, now]);
-  const payload = { userId: req.user.id, lat, lng, label, accuracy, updated_at: now };
+  const row = await db.get('SELECT label FROM locations WHERE user_id = ?', [req.user.id]);
+  const payload = { userId: req.user.id, lat, lng, label: row?.label ?? label ?? null, accuracy, updated_at: now };
   io.emit('location:update', payload);
   res.json({ ok: true });
 }));

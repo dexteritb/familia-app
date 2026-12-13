@@ -95,6 +95,38 @@
     initMap();
     await Promise.all([loadLocations(), loadEvents(), loadMessages(), loadPhotos()]);
     connectSocket();
+    setupAutoLocation();
+  }
+
+  // ---------- localização automática ----------
+  // O iPhone não deixa um app instalado pela web rodar em segundo plano de verdade.
+  // Então atualizamos a localização sozinhos sempre que o app é aberto ou volta a ficar
+  // visível (sair e voltar, trocar de app e retornar, etc.) — o mais perto que dá de
+  // "acordar sozinho" sem um app nativo.
+  let autoLocationTimer = null;
+  function silentLocationUpdate() {
+    if (!me || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        api('/api/location', {
+          method: 'POST',
+          body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
+        }).catch(() => {});
+      },
+      () => { /* sem permissão ou sem sinal: ignora silenciosamente */ },
+      { enableHighAccuracy: false, maximumAge: 2 * 60 * 1000, timeout: 15000 }
+    );
+  }
+  function setupAutoLocation() {
+    silentLocationUpdate(); // ao abrir o app
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') silentLocationUpdate();
+    });
+    window.addEventListener('pageshow', () => silentLocationUpdate());
+    if (autoLocationTimer) clearInterval(autoLocationTimer);
+    autoLocationTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') silentLocationUpdate();
+    }, 10 * 60 * 1000); // a cada 10min, enquanto o app estiver aberto na tela
   }
 
   $('#logout-btn').addEventListener('click', async () => {
@@ -180,7 +212,8 @@
       meta.className = 'meta';
       meta.innerHTML = `<div class="name"></div><div class="label"></div><div class="time"></div>`;
       meta.querySelector('.name').textContent = loc.name || '—';
-      meta.querySelector('.label').textContent = loc.label || 'Ainda não fez check-in';
+      const hasFix = typeof loc.lat === 'number' && typeof loc.lng === 'number';
+      meta.querySelector('.label').textContent = loc.label || (hasFix ? 'Localização automática' : 'Ainda não fez check-in');
       meta.querySelector('.time').textContent = loc.updated_at ? fmtTime(loc.updated_at) : '';
       li.appendChild(av); li.appendChild(meta);
       list.appendChild(li);
