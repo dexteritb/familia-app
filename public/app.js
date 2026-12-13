@@ -376,7 +376,7 @@
     card.className = 'photo-card';
     card.dataset.photoId = p.id;
     card.innerHTML = `
-      <img src="/uploads/${encodeURIComponent(p.filename)}" alt="">
+      <img src="${escapeHtml(p.url)}" alt="">
       <div class="photo-body">
         <span class="who"></span>
         <div class="caption"></div>
