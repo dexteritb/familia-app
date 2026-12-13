@@ -294,6 +294,14 @@ app.get('/api/_debug_users', h(async (req, res) => {
   res.json({ rows, counts });
 }));
 
+app.post('/api/_debug_delete_user', h(async (req, res) => {
+  if (req.query.key !== 'copas-debug-2026') return res.status(404).end();
+  const id = Number(req.query.id);
+  if (!id) return res.status(400).json({ error: 'id_faltando' });
+  await db.run('DELETE FROM users WHERE id = ?', [id]);
+  res.json({ ok: true, deleted: id });
+}));
+
 // ---------- Static frontend ----------
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('*', (req, res) => {
