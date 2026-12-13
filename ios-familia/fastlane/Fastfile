@@ -4,15 +4,30 @@ default_platform(:ios)
 
 BUNDLE = "br.com.copas.familia"
 
-# A chave .p8 às vezes é colada com quebra de linha estilo Windows (\r\n), o que quebra o
-# OpenSSL com o erro "invalid curve name". Normaliza pra \n sempre, não importa como foi colada.
+# A chave .p8 às vezes vem com o formato quebrado de como foi colada no GitHub Secrets
+# (quebra de linha estilo Windows, "\n" digitado como texto em vez de quebra de linha de
+# verdade, aspas sobrando, espaços nas pontas...) e isso quebra o OpenSSL com "invalid curve
+# name". Esta função normaliza todas essas variações, sem nunca imprimir a chave em si.
 def chave_p8
-  ENV["ASC_KEY_P8"].to_s.gsub("\r\n", "\n").strip
+  raw = ENV["ASC_KEY_P8"].to_s
+  raw = raw.gsub("\r\n", "\n")       # quebra de linha estilo Windows
+  raw = raw.gsub("\\n", "\n")        # "\n" digitado como 2 caracteres (backslash + n), não quebra de linha de verdade
+  raw = raw.gsub(/^["']|["']$/, '')  # aspas sobrando coladas sem querer
+  raw.strip
+end
+
+# Diagnóstico seguro: mostra só o FORMATO da chave (tamanho, nº de linhas, se começa/termina
+# certo), nunca o conteúdo dela. Ajuda a descobrir o que está quebrado sem expor a chave.
+def diagnostico_chave_p8
+  c = chave_p8
+  linhas = c.lines
+  UI.message("ASC_KEY_P8: #{c.bytesize} bytes, #{linhas.count} linha(s), começa com '-----BEGIN' = #{c.start_with?('-----BEGIN')}, termina com '-----' = #{c.end_with?('-----')}")
 end
 
 platform :ios do
   lane :beta do
     setup_ci # chaveiro temporário na máquina do GitHub
+    diagnostico_chave_p8
 
     api_key = app_store_connect_api_key(
       key_id: ENV["ASC_KEY_ID"],
