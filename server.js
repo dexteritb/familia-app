@@ -283,7 +283,15 @@ app.delete('/api/photos/:id', ...auth(async (req, res) => {
 app.get('/api/_debug_users', h(async (req, res) => {
   if (req.query.key !== 'copas-debug-2026') return res.status(404).end();
   const rows = await db.all('SELECT id, name, username, length(username) AS len, color, LENGTH(password_hash) AS hashlen FROM users ORDER BY id', []);
-  res.json(rows);
+  const counts = {};
+  for (const r of rows) {
+    const loc = await db.get('SELECT COUNT(*) AS c FROM locations WHERE user_id = ?', [r.id]);
+    const msg = await db.get('SELECT COUNT(*) AS c FROM messages WHERE user_id = ?', [r.id]);
+    const ph = await db.get('SELECT COUNT(*) AS c FROM photos WHERE user_id = ?', [r.id]);
+    const ev = await db.get('SELECT COUNT(*) AS c FROM events WHERE owner_id = ?', [r.id]);
+    counts[r.id] = { locations: loc.c, messages: msg.c, photos: ph.c, events: ev.c };
+  }
+  res.json({ rows, counts });
 }));
 
 // ---------- Static frontend ----------
