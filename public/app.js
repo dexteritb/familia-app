@@ -96,6 +96,9 @@
     await Promise.all([loadLocations(), loadEvents(), loadMessages(), loadPhotos()]);
     connectSocket();
     setupAutoLocation();
+    // Avisa o app nativo do iPhone (quando existir) que o login foi feito, pra ele
+    // guardar a sessão e conseguir mandar a localização em segundo plano.
+    try { window.webkit?.messageHandlers?.familia?.postMessage({ acao: 'logado' }); } catch (e) {}
   }
 
   // ---------- localização automática ----------
@@ -131,6 +134,7 @@
 
   $('#logout-btn').addEventListener('click', async () => {
     await api('/api/logout', { method: 'POST' });
+    try { window.webkit?.messageHandlers?.familia?.postMessage({ acao: 'saiu' }); } catch (e) {}
     location.reload();
   });
 

@@ -4,3 +4,8 @@ data/
 data.db
 *.db-wal
 *.db-shm
+
+# iOS (gerado pelo xcodegen / build do GitHub Actions)
+ios-familia/*.xcodeproj/
+ios-familia/build/
+ios-familia/DerivedData/

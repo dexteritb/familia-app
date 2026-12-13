@@ -1,0 +1,42 @@
+name: App da família (iPhone)
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios-familia/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 13 15 */2 *" # a cada 2 meses manda uma versão nova (as do TestFlight vencem em 90 dias)
+
+permissions:
+  contents: write # guardar o certificado cifrado no ramo certificados-ios
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ios-familia
+    steps:
+      - uses: actions/checkout@v4
+      - name: Usar o Xcode mais novo da máquina
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          echo "Xcode: $X"; sudo xcode-select -s "$X"; xcodebuild -version
+      - name: Ferramentas
+        run: |
+          brew install xcodegen
+          which fastlane || sudo gem install fastlane --no-document
+      - name: Gerar o projeto
+        run: xcodegen generate
+      - name: Compilar e mandar para o TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_NUM: ${{ github.run_number }}
+        run: fastlane beta

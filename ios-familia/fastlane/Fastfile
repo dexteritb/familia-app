@@ -1,0 +1,81 @@
+# Compila o app da família (iPhone), assina e manda para o TestFlight.
+# Tudo vem dos segredos do GitHub: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID, MATCH_PASSWORD.
+default_platform(:ios)
+
+BUNDLE = "br.com.copas.familia"
+
+platform :ios do
+  lane :beta do
+    setup_ci # chaveiro temporário na máquina do GitHub
+
+    api_key = app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_content: ENV["ASC_KEY_P8"],
+      in_house: false
+    )
+
+    # Certificado e perfil de distribuição: criados na 1ª vez e guardados (cifrados com MATCH_PASSWORD)
+    # no ramo "certificados-ios" deste mesmo repositório; nas próximas vezes só reaproveita.
+    match(
+      type: "appstore",
+      app_identifier: BUNDLE,
+      team_id: ENV["APPLE_TEAM_ID"],
+      api_key: api_key,
+      storage_mode: "git",
+      git_url: "https://github.com/#{ENV['GITHUB_REPOSITORY']}.git",
+      git_branch: "certificados-ios",
+      git_basic_authorization: Base64.strict_encode64("x-access-token:#{ENV['GITHUB_TOKEN']}"),
+      readonly: false
+    )
+    perfil = ENV["sigh_#{BUNDLE}_appstore_profile-name"]
+
+    update_code_signing_settings(
+      path: "Familia.xcodeproj",
+      use_automatic_signing: false,
+      team_id: ENV["APPLE_TEAM_ID"],
+      targets: ["Familia"],
+      bundle_identifier: BUNDLE,
+      code_sign_identity: "Apple Distribution",
+      profile_name: perfil
+    )
+
+    build_app(
+      project: "Familia.xcodeproj",
+      scheme: "Familia",
+      configuration: "Release",
+      export_method: "app-store",
+      xcargs: "CURRENT_PROJECT_VERSION=#{ENV['BUILD_NUM'] || '1'}",
+      export_options: { provisioningProfiles: { BUNDLE => perfil } },
+      output_directory: "build",
+      output_name: "Familia.ipa"
+    )
+
+    # espera a Apple processar e já entrega para o grupo externo "Família" (precisa de 1 revisão
+    # rápida da Apple só na 1ª vez; depois disso cada família adicionada entra sem revisão)
+    upload_to_testflight(api_key: api_key, groups: ["Família"], distribute_external: true, notify_external_testers: true,
+      changelog: ENV["NOVIDADES"] || "Localização automática ao abrir/voltar pro app.", wait_processing_timeout_duration: 3600)
+  end
+
+  # Entrega um build que já está no TestFlight para o grupo "Família" (ex.: BUILD=3)
+  lane :distribuir do
+    api_key = app_store_connect_api_key(key_id: ENV["ASC_KEY_ID"], issuer_id: ENV["ASC_ISSUER_ID"], key_content: ENV["ASC_KEY_P8"], in_house: false)
+    upload_to_testflight(api_key: api_key, distribute_only: true, app_platform: "ios", app_identifier: BUNDLE, app_version: "1.0.0", build_number: ENV["BUILD"],
+      groups: ["Família"], distribute_external: true, notify_external_testers: true,
+      changelog: ENV["NOVIDADES"] || "Nova versão do app da família.")
+  end
+
+  # Só consulta: mostra cada build no TestFlight (processamento, revisão da Apple, grupos)
+  lane :status do
+    api_key = app_store_connect_api_key(key_id: ENV["ASC_KEY_ID"], issuer_id: ENV["ASC_ISSUER_ID"], key_content: ENV["ASC_KEY_P8"], in_house: false)
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.from(hash: api_key)
+    app = Spaceship::ConnectAPI::App.find(BUNDLE)
+    UI.message("App: #{app.name} (#{app.id})")
+    app.get_builds(includes: "preReleaseVersion,buildBetaDetail,betaAppReviewSubmission,betaGroups", sort: "-uploadedDate", limit: 10).each do |b|
+      grupos = (b.respond_to?(:beta_groups) && b.beta_groups ? b.beta_groups.map(&:name).join(", ") : "?")
+      det = b.build_beta_detail
+      UI.important("BUILD #{b.app_version} (#{b.version}) enviado #{b.uploaded_date} | processamento: #{b.processing_state} | expirado: #{b.expired} | interno: #{det&.internal_build_state} | grupos: #{grupos}")
+    end
+    app.get_beta_groups.each { |g| UI.important("GRUPO #{g.name} | interno: #{g.is_internal_group} | link público: #{g.public_link_enabled}") }
+  end
+end
