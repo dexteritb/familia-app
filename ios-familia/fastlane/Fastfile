@@ -13,7 +13,13 @@ def chave_p8
   raw = raw.gsub("\r\n", "\n")       # quebra de linha estilo Windows
   raw = raw.gsub("\\n", "\n")        # "\n" digitado como 2 caracteres (backslash + n), não quebra de linha de verdade
   raw = raw.gsub(/^["']|["']$/, '')  # aspas sobrando coladas sem querer
-  raw.strip
+  raw = raw.strip
+  # O segredo só tem o corpo em base64 (sem as linhas -----BEGIN/END-----), provavelmente porque
+  # só essa parte foi copiada do arquivo .p8 original. Completa o PEM de volta.
+  unless raw.start_with?('-----BEGIN')
+    raw = "-----BEGIN PRIVATE KEY-----\n#{raw}\n-----END PRIVATE KEY-----"
+  end
+  raw
 end
 
 # Diagnóstico seguro: mostra só os CÓDIGOS numéricos dos primeiros/últimos caracteres (nunca
