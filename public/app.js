@@ -35,6 +35,8 @@
   // ---------- avatares animados ----------
   const AVATAR_OPTIONS = [
     { id: 'dormindo', emoji: '😴', label: 'Dormindo' },
+    { id: 'sentado', emoji: '🧘', label: 'Sentado' },
+    { id: 'deitado', emoji: '🛌', label: 'Deitado' },
     { id: 'bike', emoji: '🚴', label: 'De bike' },
     { id: 'moto', emoji: '🏍️', label: 'De moto' },
     { id: 'carro', emoji: '🚗', label: 'De carro' },

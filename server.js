@@ -66,7 +66,7 @@ function publicUser(u) {
 }
 
 // Bonequinhos disponíveis pra escolher como avatar — mantém a mesma lista do front (public/app.js).
-const AVATARES_VALIDOS = ['dormindo', 'bike', 'moto', 'carro', 'andando', 'correndo'];
+const AVATARES_VALIDOS = ['dormindo', 'sentado', 'deitado', 'bike', 'moto', 'carro', 'andando', 'correndo'];
 
 // Distância em metros entre duas coordenadas (fórmula de Haversine).
 function distanciaMetros(lat1, lng1, lat2, lng2) {
@@ -89,9 +89,10 @@ function horaLocalCuiaba(date = new Date()) {
 function avatarAutomatico({ speedKmh, hour, pertoDeCasa }) {
   if (speedKmh == null || speedKmh < 0) return null;
   if (speedKmh < 2) {
-    // Parado: só assume "dormindo" se estiver em casa E for de madrugada/noite.
-    if (pertoDeCasa && (hour >= 22 || hour < 7)) return 'dormindo';
-    return null; // parado em outro lugar ou de dia: não arrisca palpite, mantém o que já tinha
+    // Parado em casa: deitado de madrugada/noite, sentado durante o dia.
+    // Parado fora de casa: sempre sentado.
+    if (pertoDeCasa) return (hour >= 22 || hour < 7) ? 'deitado' : 'sentado';
+    return 'sentado';
   }
   if (speedKmh < 7) return 'andando';
   if (speedKmh < 15) return 'correndo';

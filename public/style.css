@@ -43,6 +43,8 @@ input,textarea{font-family:inherit}
 @keyframes av-carro{0%,100%{transform:translateX(-3px)} 50%{transform:translateX(3px)}}
 @keyframes av-andando{0%,100%{transform:translateY(0)} 50%{transform:translateY(-3px)}}
 @keyframes av-correndo{0%,100%{transform:translateY(0) rotate(-6deg)} 50%{transform:translateY(-3px) rotate(6deg)}}
+@keyframes av-sentado{0%,100%{transform:scale(1)} 50%{transform:scale(1.05)}}
+@keyframes av-deitado{0%,100%{transform:rotate(-2deg)} 50%{transform:rotate(2deg)}}
 
 .anim-dormindo{animation:av-dormindo 2.2s ease-in-out infinite}
 .anim-bike{animation:av-bike .6s ease-in-out infinite}
@@ -50,6 +52,8 @@ input,textarea{font-family:inherit}
 .anim-carro{animation:av-carro .9s ease-in-out infinite}
 .anim-andando{animation:av-andando .55s ease-in-out infinite}
 .anim-correndo{animation:av-correndo .35s ease-in-out infinite}
+.anim-sentado{animation:av-sentado 3s ease-in-out infinite}
+.anim-deitado{animation:av-deitado 3.5s ease-in-out infinite}
 
 /* Modal de escolher avatar */
 .avatar-grid{display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:14px 0}
