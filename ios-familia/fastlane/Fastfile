@@ -16,12 +16,17 @@ def chave_p8
   raw.strip
 end
 
-# Diagnóstico seguro: mostra só o FORMATO da chave (tamanho, nº de linhas, se começa/termina
-# certo), nunca o conteúdo dela. Ajuda a descobrir o que está quebrado sem expor a chave.
+# Diagnóstico seguro: mostra só os CÓDIGOS numéricos dos primeiros/últimos caracteres (nunca
+# os caracteres em si, nem o conteúdo da chave) pra achar caractere invisível/oculto escondido
+# (BOM, aspas curvas, espaço, etc.) sem nunca expor um único byte da chave de verdade.
 def diagnostico_chave_p8
   c = chave_p8
   linhas = c.lines
+  primeiros = c[0, 6].to_s.chars.map(&:ord)
+  ultimos = c[-6..-1].to_s.chars.map(&:ord)
   UI.message("ASC_KEY_P8: #{c.bytesize} bytes, #{linhas.count} linha(s), começa com '-----BEGIN' = #{c.start_with?('-----BEGIN')}, termina com '-----' = #{c.end_with?('-----')}")
+  UI.message("  códigos dos 6 primeiros caracteres: #{primeiros}")
+  UI.message("  códigos dos 6 últimos caracteres: #{ultimos}")
 end
 
 platform :ios do
