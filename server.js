@@ -47,7 +47,7 @@ async function requireAuth(req, res, next) {
   if (!req.session || !req.session.userId) {
     return res.status(401).json({ error: 'not_authenticated' });
   }
-  const user = await db.get('SELECT id, name, username, color, avatar FROM users WHERE id = ?', [req.session.userId]);
+  const user = await db.get('SELECT id, name, username, color, avatar, avatar_mode, home_lat, home_lng FROM users WHERE id = ?', [req.session.userId]);
   if (!user) {
     req.session = null;
     return res.status(401).json({ error: 'not_authenticated' });
@@ -58,11 +58,46 @@ async function requireAuth(req, res, next) {
 function auth(fn) { return [requireAuth, h(fn)]; }
 
 function publicUser(u) {
-  return { id: u.id, name: u.name, username: u.username, color: u.color, avatar: u.avatar || null };
+  return {
+    id: u.id, name: u.name, username: u.username, color: u.color,
+    avatar: u.avatar || null, avatar_mode: u.avatar_mode || 'auto',
+    home_lat: u.home_lat ?? null, home_lng: u.home_lng ?? null
+  };
 }
 
 // Bonequinhos disponíveis pra escolher como avatar — mantém a mesma lista do front (public/app.js).
 const AVATARES_VALIDOS = ['dormindo', 'bike', 'moto', 'carro', 'andando', 'correndo'];
+
+// Distância em metros entre duas coordenadas (fórmula de Haversine).
+function distanciaMetros(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Hora local em Cuiabá (UTC-4, sem horário de verão), a partir da hora UTC do servidor.
+function horaLocalCuiaba(date = new Date()) {
+  return (date.getUTCHours() + 24 - 4) % 24;
+}
+
+// Decide o bonequinho automático a partir da velocidade do GPS (km/h), do horário local
+// (America/Cuiaba, UTC-4, fixo — não tem horário de verão no Brasil hoje em dia) e de estar
+// perto de casa. Devolve null quando não tem dado suficiente pra decidir (mantém o que já tinha).
+function avatarAutomatico({ speedKmh, hour, pertoDeCasa }) {
+  if (speedKmh == null || speedKmh < 0) return null;
+  if (speedKmh < 2) {
+    // Parado: só assume "dormindo" se estiver em casa E for de madrugada/noite.
+    if (pertoDeCasa && (hour >= 22 || hour < 7)) return 'dormindo';
+    return null; // parado em outro lugar ou de dia: não arrisca palpite, mantém o que já tinha
+  }
+  if (speedKmh < 7) return 'andando';
+  if (speedKmh < 15) return 'correndo';
+  // Rápido: não dá pra saber se é carro ou moto só pelo GPS, então assume carro.
+  return 'carro';
+}
 
 // ---------- Auth routes ----------
 app.post('/api/register', h(async (req, res) => {
@@ -116,21 +151,37 @@ app.get('/api/family', ...auth(async (req, res) => {
   res.json({ users });
 }));
 
-// Escolher o bonequinho animado do avatar (ou tirar, voltando pras iniciais).
+// Escolher o bonequinho do avatar: um fixo (modo manual), "usar iniciais" (manual, sem bonequinho)
+// ou "auto" (volta a deixar o servidor trocar sozinho pela velocidade do GPS).
 app.post('/api/me/avatar', ...auth(async (req, res) => {
   let { avatar } = req.body || {};
+  if (avatar === 'auto') {
+    await db.run("UPDATE users SET avatar_mode = 'auto' WHERE id = ?", [req.user.id]);
+    const row = await db.get('SELECT avatar FROM users WHERE id = ?', [req.user.id]);
+    return res.json({ ok: true, avatar_mode: 'auto', avatar: row.avatar });
+  }
   avatar = avatar || null;
   if (avatar !== null && !AVATARES_VALIDOS.includes(avatar)) {
     return res.status(400).json({ error: 'avatar_invalido' });
   }
-  await db.run('UPDATE users SET avatar = ? WHERE id = ?', [avatar, req.user.id]);
+  await db.run("UPDATE users SET avatar = ?, avatar_mode = 'manual' WHERE id = ?", [avatar, req.user.id]);
   io.emit('user:update', { id: req.user.id, avatar });
-  res.json({ ok: true, avatar });
+  res.json({ ok: true, avatar_mode: 'manual', avatar });
+}));
+
+// Marca a localização atual como "minha casa" — usado só pra decidir o bonequinho "dormindo" automático.
+app.post('/api/me/home', ...auth(async (req, res) => {
+  const { lat, lng } = req.body || {};
+  if (typeof lat !== 'number' || typeof lng !== 'number') {
+    return res.status(400).json({ error: 'coordenadas_invalidas' });
+  }
+  await db.run('UPDATE users SET home_lat = ?, home_lng = ? WHERE id = ?', [lat, lng, req.user.id]);
+  res.json({ ok: true });
 }));
 
 // ---------- Localização (check-in manual) ----------
 app.post('/api/location', ...auth(async (req, res) => {
-  const { lat, lng, label, accuracy } = req.body || {};
+  const { lat, lng, label, accuracy, speed } = req.body || {};
   const now = new Date().toISOString();
   // Atualizações automáticas (só GPS, sem label) não apagam o texto do local que a pessoa escolheu.
   await db.run(`
@@ -142,6 +193,19 @@ app.post('/api/location', ...auth(async (req, res) => {
   const row = await db.get('SELECT label FROM locations WHERE user_id = ?', [req.user.id]);
   const payload = { userId: req.user.id, lat, lng, label: row?.label ?? label ?? null, accuracy, updated_at: now };
   io.emit('location:update', payload);
+
+  // Bonequinho automático, só pra quem está no modo "auto" e mandou velocidade e posição válidas.
+  if (req.user.avatar_mode === 'auto' && typeof lat === 'number' && typeof lng === 'number' && typeof speed === 'number') {
+    const speedKmh = speed < 0 ? null : speed * 3.6; // speed chega em m/s (padrão do GPS)
+    const pertoDeCasa = req.user.home_lat != null && req.user.home_lng != null &&
+      distanciaMetros(lat, lng, req.user.home_lat, req.user.home_lng) <= 150;
+    const novoAvatar = avatarAutomatico({ speedKmh, hour: horaLocalCuiaba(), pertoDeCasa });
+    if (novoAvatar && novoAvatar !== req.user.avatar) {
+      await db.run('UPDATE users SET avatar = ? WHERE id = ?', [novoAvatar, req.user.id]);
+      io.emit('user:update', { id: req.user.id, avatar: novoAvatar });
+    }
+  }
+
   res.json({ ok: true });
 }));
 

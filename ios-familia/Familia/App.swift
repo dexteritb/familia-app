@@ -218,7 +218,10 @@ final class Rastreio: NSObject, CLLocationManagerDelegate {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(c, forHTTPHeaderField: "Cookie")
-        let corpo: [String: Any] = ["lat": l.coordinate.latitude, "lng": l.coordinate.longitude, "accuracy": Int(l.horizontalAccuracy)]
+        var corpo: [String: Any] = ["lat": l.coordinate.latitude, "lng": l.coordinate.longitude, "accuracy": Int(l.horizontalAccuracy)]
+        // Velocidade em m/s (CoreLocation já filtra o ruído do GPS) — ajuda o avatar automático
+        // a saber se a pessoa está parada, andando ou em veículo. -1 = GPS não sabe dizer, não manda.
+        if l.speed >= 0 { corpo["speed"] = l.speed }
         req.httpBody = try? JSONSerialization.data(withJSONObject: corpo)
         var tarefa = UIBackgroundTaskIdentifier.invalid
         tarefa = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(tarefa); tarefa = .invalid }

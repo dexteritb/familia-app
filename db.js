@@ -90,6 +90,16 @@ async function migrate() {
     // NULL = sem bonequinho, usa as iniciais do nome como antes.
     await client.execute("ALTER TABLE users ADD COLUMN avatar TEXT");
   }
+  if (!userNames.includes('avatar_mode')) {
+    // 'auto': o servidor troca o bonequinho sozinho pela velocidade do GPS.
+    // 'manual': a pessoa escolheu um bonequinho fixo (ou as iniciais) e isso não muda sozinho.
+    await client.execute("ALTER TABLE users ADD COLUMN avatar_mode TEXT NOT NULL DEFAULT 'auto'");
+  }
+  if (!userNames.includes('home_lat')) {
+    // Local de "casa" da pessoa, pra saber se o check-in parado à noite é "dormindo".
+    await client.execute("ALTER TABLE users ADD COLUMN home_lat REAL");
+    await client.execute("ALTER TABLE users ADD COLUMN home_lng REAL");
+  }
 }
 
 // Helpers finos em cima do client, pra deixar o server.js parecido com o

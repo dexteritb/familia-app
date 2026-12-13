@@ -130,22 +130,32 @@
   function openAvatarModal() {
     const grid = $('#avatar-grid');
     grid.innerHTML = '';
+    const autoOn = me.avatar_mode === 'auto';
+    const autoDiv = document.createElement('div');
+    autoDiv.className = 'avatar-option' + (autoOn ? ' selected' : '');
+    autoDiv.innerHTML = `<span class="avatar-emoji">🔄</span><span class="label">Automático</span>`;
+    autoDiv.addEventListener('click', () => saveAvatar('auto'));
+    grid.appendChild(autoDiv);
     AVATAR_OPTIONS.forEach(opt => {
       const div = document.createElement('div');
-      div.className = 'avatar-option' + (me.avatar === opt.id ? ' selected' : '');
+      div.className = 'avatar-option' + (!autoOn && me.avatar === opt.id ? ' selected' : '');
       div.innerHTML = `<span class="avatar-emoji anim-${opt.id}">${opt.emoji}</span><span class="label">${opt.label}</span>`;
       div.addEventListener('click', () => saveAvatar(opt.id));
       grid.appendChild(div);
     });
+    $('#avatar-hint').textContent = autoOn
+      ? 'No automático, o bonequinho troca sozinho pela sua velocidade (parado em casa à noite = dormindo; andando/correndo pela velocidade; rápido sempre vira carro).'
+      : 'Avatar fixo — não troca sozinho até você escolher "Automático" de novo.';
     $('#avatar-modal').classList.remove('hidden');
   }
   async function saveAvatar(avatarId) {
     try {
-      await api('/api/me/avatar', { method: 'POST', body: { avatar: avatarId } });
-      me.avatar = avatarId;
+      const resp = await api('/api/me/avatar', { method: 'POST', body: { avatar: avatarId } });
+      me.avatar_mode = resp.avatar_mode;
+      me.avatar = resp.avatar;
       fillAvatar($('#me-avatar'), me);
       const mine = family.find(u => u.id === me.id);
-      if (mine) mine.avatar = avatarId;
+      if (mine) { mine.avatar = resp.avatar; }
       $('#avatar-modal').classList.add('hidden');
       renderLocations();
     } catch (e) {}
@@ -153,6 +163,26 @@
   $('#me-avatar').addEventListener('click', openAvatarModal);
   $('#avatar-cancel').addEventListener('click', () => $('#avatar-modal').classList.add('hidden'));
   $('#avatar-remove').addEventListener('click', () => saveAvatar(null));
+
+  // Marca a posição atual como "minha casa" — só usado pelo avatar automático pra saber
+  // quando a pessoa está parada em casa à noite (bonequinho "dormindo").
+  $('#home-btn')?.addEventListener('click', () => {
+    if (!navigator.geolocation) return;
+    $('#home-btn').textContent = 'Obtendo localização…';
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await api('/api/me/home', { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } });
+          $('#home-btn').textContent = '🏠 Casa marcada!';
+        } catch (e) {
+          $('#home-btn').textContent = 'Não deu pra marcar, tenta de novo';
+        }
+        setTimeout(() => { $('#home-btn').textContent = '🏠 Marcar minha casa aqui'; }, 2500);
+      },
+      () => { $('#home-btn').textContent = 'Sem acesso ao GPS'; setTimeout(() => { $('#home-btn').textContent = '🏠 Marcar minha casa aqui'; }, 2500); },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  });
 
   // ---------- localização automática ----------
   // O iPhone não deixa um app instalado pela web rodar em segundo plano de verdade.
@@ -166,7 +196,12 @@
       (pos) => {
         api('/api/location', {
           method: 'POST',
-          body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
+          body: {
+            lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy,
+            // Velocidade em m/s, quando o GPS consegue estimar (ajuda o avatar automático a saber
+            // se a pessoa está parada, andando ou em veículo). null quando não tem essa info.
+            speed: typeof pos.coords.speed === 'number' ? pos.coords.speed : null
+          }
         }).catch(() => {});
       },
       () => { /* sem permissão ou sem sinal: ignora silenciosamente */ },
