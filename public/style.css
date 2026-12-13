@@ -32,7 +32,31 @@ input,textarea{font-family:inherit}
 #app-screen{display:flex; flex-direction:column; height:100vh}
 .app-header{display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--header); color:#fff}
 .header-left{display:flex; align-items:center; gap:10px; font-weight:700}
-.avatar{width:30px; height:30px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:13px; font-weight:700}
+.avatar{width:30px; height:30px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:13px; font-weight:700; overflow:hidden; flex-shrink:0}
+#me-avatar{cursor:pointer}
+.avatar-emoji{font-size:16px; line-height:1; display:inline-block; will-change:transform}
+
+/* Bonequinhos animados dos avatares */
+@keyframes av-dormindo{0%,100%{transform:translateY(0) rotate(-4deg)} 50%{transform:translateY(-2px) rotate(4deg)}}
+@keyframes av-bike{0%,100%{transform:translateX(-2px) rotate(-6deg)} 50%{transform:translateX(2px) rotate(6deg)}}
+@keyframes av-moto{0%,100%{transform:translate(-1px,0)} 25%{transform:translate(1px,-1px)} 50%{transform:translate(-1px,1px)} 75%{transform:translate(1px,0)}}
+@keyframes av-carro{0%,100%{transform:translateX(-3px)} 50%{transform:translateX(3px)}}
+@keyframes av-andando{0%,100%{transform:translateY(0)} 50%{transform:translateY(-3px)}}
+@keyframes av-correndo{0%,100%{transform:translateY(0) rotate(-6deg)} 50%{transform:translateY(-3px) rotate(6deg)}}
+
+.anim-dormindo{animation:av-dormindo 2.2s ease-in-out infinite}
+.anim-bike{animation:av-bike .6s ease-in-out infinite}
+.anim-moto{animation:av-moto .25s linear infinite}
+.anim-carro{animation:av-carro .9s ease-in-out infinite}
+.anim-andando{animation:av-andando .55s ease-in-out infinite}
+.anim-correndo{animation:av-correndo .35s ease-in-out infinite}
+
+/* Modal de escolher avatar */
+.avatar-grid{display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin:14px 0}
+.avatar-option{display:flex; flex-direction:column; align-items:center; gap:6px; padding:12px 6px; border-radius:12px; border:2px solid var(--border); background:var(--card2); cursor:pointer}
+.avatar-option.selected{border-color:var(--accent); background:#e7f7f1}
+.avatar-option .avatar-emoji{font-size:26px}
+.avatar-option span.label{font-size:11px; color:var(--muted)}
 .icon-btn{background:none; border:none; color:#fff; opacity:.9; font-size:20px; cursor:pointer}
 
 #views{flex:1; overflow-y:auto; padding:16px; padding-bottom:90px; background:var(--bg-flat)}

@@ -47,7 +47,7 @@ async function requireAuth(req, res, next) {
   if (!req.session || !req.session.userId) {
     return res.status(401).json({ error: 'not_authenticated' });
   }
-  const user = await db.get('SELECT id, name, username, color FROM users WHERE id = ?', [req.session.userId]);
+  const user = await db.get('SELECT id, name, username, color, avatar FROM users WHERE id = ?', [req.session.userId]);
   if (!user) {
     req.session = null;
     return res.status(401).json({ error: 'not_authenticated' });
@@ -58,8 +58,11 @@ async function requireAuth(req, res, next) {
 function auth(fn) { return [requireAuth, h(fn)]; }
 
 function publicUser(u) {
-  return { id: u.id, name: u.name, username: u.username, color: u.color };
+  return { id: u.id, name: u.name, username: u.username, color: u.color, avatar: u.avatar || null };
 }
+
+// Bonequinhos disponíveis pra escolher como avatar — mantém a mesma lista do front (public/app.js).
+const AVATARES_VALIDOS = ['dormindo', 'bike', 'moto', 'carro', 'andando', 'correndo'];
 
 // ---------- Auth routes ----------
 app.post('/api/register', h(async (req, res) => {
@@ -109,8 +112,20 @@ app.get('/api/me', ...auth(async (req, res) => {
 }));
 
 app.get('/api/family', ...auth(async (req, res) => {
-  const users = await db.all('SELECT id, name, username, color FROM users ORDER BY name', []);
+  const users = await db.all('SELECT id, name, username, color, avatar FROM users ORDER BY name', []);
   res.json({ users });
+}));
+
+// Escolher o bonequinho animado do avatar (ou tirar, voltando pras iniciais).
+app.post('/api/me/avatar', ...auth(async (req, res) => {
+  let { avatar } = req.body || {};
+  avatar = avatar || null;
+  if (avatar !== null && !AVATARES_VALIDOS.includes(avatar)) {
+    return res.status(400).json({ error: 'avatar_invalido' });
+  }
+  await db.run('UPDATE users SET avatar = ? WHERE id = ?', [avatar, req.user.id]);
+  io.emit('user:update', { id: req.user.id, avatar });
+  res.json({ ok: true, avatar });
 }));
 
 // ---------- Localização (check-in manual) ----------
@@ -132,7 +147,7 @@ app.post('/api/location', ...auth(async (req, res) => {
 
 app.get('/api/locations', ...auth(async (req, res) => {
   const rows = await db.all(`
-    SELECT u.id AS user_id, u.name, u.color, l.lat, l.lng, l.label, l.accuracy, l.updated_at
+    SELECT u.id AS user_id, u.name, u.color, u.avatar, l.lat, l.lng, l.label, l.accuracy, l.updated_at
     FROM users u LEFT JOIN locations l ON l.user_id = u.id
     ORDER BY u.name
   `, []);

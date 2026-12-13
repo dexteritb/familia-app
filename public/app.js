@@ -32,6 +32,32 @@
     return (name || '?').trim().split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
   }
 
+  // ---------- avatares animados ----------
+  const AVATAR_OPTIONS = [
+    { id: 'dormindo', emoji: '😴', label: 'Dormindo' },
+    { id: 'bike', emoji: '🚴', label: 'De bike' },
+    { id: 'moto', emoji: '🏍️', label: 'De moto' },
+    { id: 'carro', emoji: '🚗', label: 'De carro' },
+    { id: 'andando', emoji: '🚶', label: 'Andando' },
+    { id: 'correndo', emoji: '🏃', label: 'Correndo' },
+  ];
+  function avatarById(id) { return AVATAR_OPTIONS.find(a => a.id === id); }
+  // Preenche um elemento .avatar com o bonequinho animado da pessoa, ou com as iniciais se não tiver escolhido nenhum.
+  function fillAvatar(el, user) {
+    const opt = user && user.avatar ? avatarById(user.avatar) : null;
+    el.style.background = (user && user.color) || '#4f7cff';
+    if (opt) {
+      el.innerHTML = `<span class="avatar-emoji anim-${opt.id}">${opt.emoji}</span>`;
+    } else {
+      el.textContent = initials(user && user.name);
+    }
+  }
+  // Mesma coisa, mas devolve o HTML pronto pra usar dentro de outro elemento (ex: marcador do mapa).
+  function avatarInnerHtml(user) {
+    const opt = user && user.avatar ? avatarById(user.avatar) : null;
+    return opt ? `<span class="avatar-emoji anim-${opt.id}">${opt.emoji}</span>` : escapeHtml(initials(user && user.name));
+  }
+
   // ---------- Auth screens ----------
   $('#tab-login').addEventListener('click', () => {
     $('#tab-login').classList.add('active');
@@ -89,8 +115,7 @@
     $('#auth-screen').classList.add('hidden');
     $('#app-screen').classList.remove('hidden');
     $('#me-name').textContent = me.name;
-    $('#me-avatar').textContent = initials(me.name);
-    $('#me-avatar').style.background = me.color;
+    fillAvatar($('#me-avatar'), me);
     await loadFamily();
     initMap();
     await Promise.all([loadLocations(), loadEvents(), loadMessages(), loadPhotos()]);
@@ -100,6 +125,34 @@
     // guardar a sessão e conseguir mandar a localização em segundo plano.
     try { window.webkit?.messageHandlers?.familia?.postMessage({ acao: 'logado' }); } catch (e) {}
   }
+
+  // ---------- escolher avatar ----------
+  function openAvatarModal() {
+    const grid = $('#avatar-grid');
+    grid.innerHTML = '';
+    AVATAR_OPTIONS.forEach(opt => {
+      const div = document.createElement('div');
+      div.className = 'avatar-option' + (me.avatar === opt.id ? ' selected' : '');
+      div.innerHTML = `<span class="avatar-emoji anim-${opt.id}">${opt.emoji}</span><span class="label">${opt.label}</span>`;
+      div.addEventListener('click', () => saveAvatar(opt.id));
+      grid.appendChild(div);
+    });
+    $('#avatar-modal').classList.remove('hidden');
+  }
+  async function saveAvatar(avatarId) {
+    try {
+      await api('/api/me/avatar', { method: 'POST', body: { avatar: avatarId } });
+      me.avatar = avatarId;
+      fillAvatar($('#me-avatar'), me);
+      const mine = family.find(u => u.id === me.id);
+      if (mine) mine.avatar = avatarId;
+      $('#avatar-modal').classList.add('hidden');
+      renderLocations();
+    } catch (e) {}
+  }
+  $('#me-avatar').addEventListener('click', openAvatarModal);
+  $('#avatar-cancel').addEventListener('click', () => $('#avatar-modal').classList.add('hidden'));
+  $('#avatar-remove').addEventListener('click', () => saveAvatar(null));
 
   // ---------- localização automática ----------
   // O iPhone não deixa um app instalado pela web rodar em segundo plano de verdade.
@@ -167,6 +220,13 @@
   function connectSocket() {
     socket = io();
     socket.on('location:update', (loc) => { upsertLocation(loc); renderLocations(); });
+    socket.on('user:update', ({ id, avatar }) => {
+      const u = userById(id);
+      if (u) u.avatar = avatar;
+      const loc = locationsData.find(l => l.user_id === id);
+      if (loc) loc.avatar = avatar;
+      renderLocations();
+    });
     socket.on('event:new', (ev) => { eventsCache.push(ev); renderEvents(); });
     socket.on('event:delete', ({ id }) => { eventsCache = eventsCache.filter(e => e.id !== id); renderEvents(); });
     socket.on('message:new', (msg) => { appendMessage(msg); });
@@ -188,7 +248,7 @@
   function upsertLocation(loc) {
     const idx = locationsData.findIndex(l => l.user_id === loc.userId);
     const u = userById(loc.userId) || {};
-    const row = { user_id: loc.userId, name: u.name, color: u.color, lat: loc.lat, lng: loc.lng, label: loc.label, updated_at: loc.updated_at };
+    const row = { user_id: loc.userId, name: u.name, color: u.color, avatar: u.avatar, lat: loc.lat, lng: loc.lng, label: loc.label, updated_at: loc.updated_at };
     if (idx >= 0) locationsData[idx] = row; else locationsData.push(row);
   }
 
@@ -210,8 +270,7 @@
       li.className = 'location-item';
       const av = document.createElement('span');
       av.className = 'avatar';
-      av.style.background = loc.color || '#4f7cff';
-      av.textContent = initials(loc.name);
+      fillAvatar(av, loc);
       const meta = document.createElement('div');
       meta.className = 'meta';
       meta.innerHTML = `<div class="name"></div><div class="label"></div><div class="time"></div>`;
@@ -225,7 +284,7 @@
       if (typeof loc.lat === 'number' && typeof loc.lng === 'number') {
         const icon = L.divIcon({
           className: '',
-          html: `<div style="background:${loc.color || '#4f7cff'};width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${initials(loc.name)}</div>`,
+          html: `<div style="background:${loc.color || '#4f7cff'};width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${avatarInnerHtml(loc)}</div>`,
           iconSize: [30, 30], iconAnchor: [15, 15]
         });
         const marker = L.marker([loc.lat, loc.lng], { icon }).addTo(map)

@@ -83,6 +83,13 @@ async function migrate() {
   if (!photoNames.includes('public_id')) {
     await client.execute("ALTER TABLE photos ADD COLUMN public_id TEXT");
   }
+  const userCols = await client.execute("PRAGMA table_info(users)");
+  const userNames = userCols.rows.map(r => r.name);
+  if (!userNames.includes('avatar')) {
+    // Bonequinho animado escolhido pela pessoa (dormindo, de bike, de moto, de carro...).
+    // NULL = sem bonequinho, usa as iniciais do nome como antes.
+    await client.execute("ALTER TABLE users ADD COLUMN avatar TEXT");
+  }
 }
 
 // Helpers finos em cima do client, pra deixar o server.js parecido com o
