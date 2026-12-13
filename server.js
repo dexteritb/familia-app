@@ -279,6 +279,13 @@ app.delete('/api/photos/:id', ...auth(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- DEBUG TEMPORÁRIO: investigar usuário duplicado (remover depois) ----------
+app.get('/api/_debug_users', h(async (req, res) => {
+  if (req.query.key !== 'copas-debug-2026') return res.status(404).end();
+  const rows = await db.all('SELECT id, name, username, length(username) AS len, color, LENGTH(password_hash) AS hashlen FROM users ORDER BY id', []);
+  res.json(rows);
+}));
+
 // ---------- Static frontend ----------
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('*', (req, res) => {
