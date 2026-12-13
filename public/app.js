@@ -1,0 +1,401 @@
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  let me = null;
+  let family = [];
+  let socket = null;
+  let map = null;
+  let markers = {}; // userId -> Leaflet marker
+  let currentFilter = 'all';
+  let eventsCache = [];
+
+  // ---------- fetch helper ----------
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: opts.body instanceof FormData ? {} : { 'Content-Type': 'application/json' },
+      body: opts.body instanceof FormData ? opts.body : (opts.body ? JSON.stringify(opts.body) : undefined),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'erro');
+    return data;
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function initials(name) {
+    return (name || '?').trim().split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
+  }
+
+  // ---------- Auth screens ----------
+  $('#tab-login').addEventListener('click', () => {
+    $('#tab-login').classList.add('active');
+    $('#tab-register').classList.remove('active');
+    $('#login-form').classList.remove('hidden');
+    $('#register-form').classList.add('hidden');
+  });
+  $('#tab-register').addEventListener('click', () => {
+    $('#tab-register').classList.add('active');
+    $('#tab-login').classList.remove('active');
+    $('#register-form').classList.remove('hidden');
+    $('#login-form').classList.add('hidden');
+  });
+
+  $('#login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('#login-error').textContent = '';
+    try {
+      const { user } = await api('/api/login', {
+        method: 'POST',
+        body: { username: $('#login-username').value, password: $('#login-password').value }
+      });
+      onAuthed(user);
+    } catch (err) {
+      $('#login-error').textContent = 'Usuário ou senha incorretos.';
+    }
+  });
+
+  $('#register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('#register-error').textContent = '';
+    try {
+      const { user } = await api('/api/register', {
+        method: 'POST',
+        body: {
+          name: $('#reg-name').value,
+          username: $('#reg-username').value,
+          password: $('#reg-password').value,
+          code: $('#reg-code').value
+        }
+      });
+      onAuthed(user);
+    } catch (err) {
+      const msgs = {
+        codigo_invalido: 'Código da família incorreto.',
+        usuario_existe: 'Esse nome de usuário já existe.',
+        campos_faltando: 'Preencha todos os campos.'
+      };
+      $('#register-error').textContent = msgs[err.message] || 'Não foi possível criar a conta.';
+    }
+  });
+
+  async function onAuthed(user) {
+    me = user;
+    $('#auth-screen').classList.add('hidden');
+    $('#app-screen').classList.remove('hidden');
+    $('#me-name').textContent = me.name;
+    $('#me-avatar').textContent = initials(me.name);
+    $('#me-avatar').style.background = me.color;
+    await loadFamily();
+    initMap();
+    await Promise.all([loadLocations(), loadEvents(), loadMessages(), loadPhotos()]);
+    connectSocket();
+  }
+
+  $('#logout-btn').addEventListener('click', async () => {
+    await api('/api/logout', { method: 'POST' });
+    location.reload();
+  });
+
+  // ---------- try session on load ----------
+  (async () => {
+    try {
+      const { user } = await api('/api/me');
+      onAuthed(user);
+    } catch (e) { /* not logged in */ }
+  })();
+
+  // ---------- nav ----------
+  $$('.nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $$('.nav-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      $$('.view').forEach(v => v.classList.add('hidden'));
+      $(`#view-${btn.dataset.view}`).classList.remove('hidden');
+    });
+  });
+
+  // ---------- family ----------
+  async function loadFamily() {
+    const { users } = await api('/api/family');
+    family = users;
+  }
+  function userById(id) { return family.find(u => u.id === id); }
+
+  // ---------- socket ----------
+  function connectSocket() {
+    socket = io();
+    socket.on('location:update', (loc) => { upsertLocation(loc); renderLocations(); });
+    socket.on('event:new', (ev) => { eventsCache.push(ev); renderEvents(); });
+    socket.on('event:delete', ({ id }) => { eventsCache = eventsCache.filter(e => e.id !== id); renderEvents(); });
+    socket.on('message:new', (msg) => { appendMessage(msg); });
+    socket.on('photo:new', (p) => { prependPhoto(p); });
+    socket.on('photo:delete', ({ id }) => {
+      const el = document.querySelector(`[data-photo-id="${id}"]`);
+      if (el) el.remove();
+    });
+  }
+
+  // ================= LOCALIZAÇÃO =================
+  let locationsData = [];
+
+  function initMap() {
+    map = L.map('location-map', { zoomControl: false, attributionControl: false }).setView([-4.275, -55.98], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+  }
+
+  function upsertLocation(loc) {
+    const idx = locationsData.findIndex(l => l.user_id === loc.userId);
+    const u = userById(loc.userId) || {};
+    const row = { user_id: loc.userId, name: u.name, color: u.color, lat: loc.lat, lng: loc.lng, label: loc.label, updated_at: loc.updated_at };
+    if (idx >= 0) locationsData[idx] = row; else locationsData.push(row);
+  }
+
+  async function loadLocations() {
+    const { locations } = await api('/api/locations');
+    locationsData = locations;
+    renderLocations();
+  }
+
+  function renderLocations() {
+    const list = $('#location-list');
+    list.innerHTML = '';
+    const bounds = [];
+    Object.values(markers).forEach(m => map.removeLayer(m));
+    markers = {};
+
+    locationsData.forEach(loc => {
+      const li = document.createElement('li');
+      li.className = 'location-item';
+      const av = document.createElement('span');
+      av.className = 'avatar';
+      av.style.background = loc.color || '#4f7cff';
+      av.textContent = initials(loc.name);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.innerHTML = `<div class="name"></div><div class="label"></div><div class="time"></div>`;
+      meta.querySelector('.name').textContent = loc.name || '—';
+      meta.querySelector('.label').textContent = loc.label || 'Ainda não fez check-in';
+      meta.querySelector('.time').textContent = loc.updated_at ? fmtTime(loc.updated_at) : '';
+      li.appendChild(av); li.appendChild(meta);
+      list.appendChild(li);
+
+      if (typeof loc.lat === 'number' && typeof loc.lng === 'number') {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="background:${loc.color || '#4f7cff'};width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${initials(loc.name)}</div>`,
+          iconSize: [30, 30], iconAnchor: [15, 15]
+        });
+        const marker = L.marker([loc.lat, loc.lng], { icon }).addTo(map)
+          .bindPopup(`<b>${escapeHtml(loc.name || '')}</b><br>${escapeHtml(loc.label || '')}<br><small>${fmtTime(loc.updated_at)}</small>`);
+        markers[loc.user_id] = marker;
+        bounds.push([loc.lat, loc.lng]);
+      }
+    });
+
+    if (bounds.length) {
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+    }
+  }
+
+  $('#checkin-btn').addEventListener('click', () => {
+    $('#checkin-status').textContent = 'Obtendo localização do seu celular…';
+    $('#checkin-modal').classList.remove('hidden');
+    navigator.geolocation?.getCurrentPosition(
+      (pos) => {
+        $('#checkin-form').dataset.lat = pos.coords.latitude;
+        $('#checkin-form').dataset.lng = pos.coords.longitude;
+        $('#checkin-form').dataset.accuracy = pos.coords.accuracy;
+        $('#checkin-status').textContent = `Localização obtida (precisão ~${Math.round(pos.coords.accuracy)}m). Dê um nome pra esse lugar e salve.`;
+      },
+      (err) => {
+        $('#checkin-status').textContent = 'Não foi possível obter o GPS automaticamente. Você ainda pode salvar só o texto do local.';
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  });
+  $('#checkin-cancel').addEventListener('click', () => {
+    $('#checkin-modal').classList.add('hidden');
+    delete $('#checkin-form').dataset.lat;
+    delete $('#checkin-form').dataset.lng;
+  });
+  $('#checkin-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = $('#checkin-form');
+    const body = { label: $('#checkin-label').value.trim() };
+    if (form.dataset.lat) { body.lat = parseFloat(form.dataset.lat); body.lng = parseFloat(form.dataset.lng); body.accuracy = parseFloat(form.dataset.accuracy); }
+    await api('/api/location', { method: 'POST', body });
+    $('#checkin-modal').classList.add('hidden');
+    $('#checkin-label').value = '';
+    delete form.dataset.lat; delete form.dataset.lng;
+    await loadLocations();
+  });
+
+  // ================= AGENDA =================
+  async function loadEvents() {
+    const { events } = await api('/api/events');
+    eventsCache = events;
+    renderEvents();
+  }
+
+  $$('.filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      $$('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      renderEvents();
+    });
+  });
+
+  function renderEvents() {
+    const list = $('#event-list');
+    list.innerHTML = '';
+    let evs = [...eventsCache].sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    if (currentFilter === 'shared') evs = evs.filter(e => e.visibility === 'shared');
+    if (currentFilter === 'mine') evs = evs.filter(e => e.owner_id === me.id);
+
+    if (!evs.length) {
+      list.innerHTML = '<li class="hint">Nenhum evento por aqui ainda.</li>';
+      return;
+    }
+
+    evs.forEach(ev => {
+      const li = document.createElement('li');
+      li.className = 'event-item';
+      const dateLabel = new Date(ev.date + 'T' + (ev.time || '00:00')).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + (ev.time ? ' · ' + ev.time : '');
+      li.innerHTML = `
+        <div class="row1">
+          <div class="title"></div>
+          <div class="date"></div>
+        </div>
+        <div class="notes"></div>
+        <div>
+          <span class="tag"></span>
+          <span class="owner"></span>
+        </div>
+      `;
+      li.querySelector('.title').textContent = ev.title;
+      li.querySelector('.date').textContent = dateLabel;
+      li.querySelector('.notes').textContent = ev.notes || '';
+      li.querySelector('.tag').textContent = ev.visibility === 'shared' ? '👪 Família' : '🔒 Só eu';
+      li.querySelector('.owner').textContent = ev.owner_id === me.id ? '' : `por ${ev.owner_name}`;
+      if (ev.owner_id === me.id) {
+        const del = document.createElement('button');
+        del.className = 'del-btn'; del.textContent = '🗑️';
+        del.addEventListener('click', async () => {
+          await api('/api/events/' + ev.id, { method: 'DELETE' });
+          eventsCache = eventsCache.filter(x => x.id !== ev.id);
+          renderEvents();
+        });
+        li.querySelector('.row1').appendChild(del);
+      }
+      list.appendChild(li);
+    });
+  }
+
+  $('#new-event-btn').addEventListener('click', () => $('#event-modal').classList.remove('hidden'));
+  $('#event-cancel').addEventListener('click', () => $('#event-modal').classList.add('hidden'));
+  $('#event-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const visibility = document.querySelector('input[name=event-visibility]:checked').value;
+    await api('/api/events', {
+      method: 'POST',
+      body: {
+        title: $('#event-title').value,
+        date: $('#event-date').value,
+        time: $('#event-time').value,
+        notes: $('#event-notes').value,
+        visibility
+      }
+    });
+    $('#event-modal').classList.add('hidden');
+    $('#event-form').reset();
+    await loadEvents();
+  });
+
+  // ================= CHAT =================
+  async function loadMessages() {
+    const { messages } = await api('/api/messages');
+    $('#chat-list').innerHTML = '';
+    messages.forEach(appendMessage);
+  }
+
+  function appendMessage(msg) {
+    const li = document.createElement('li');
+    li.className = 'chat-msg' + (msg.user_id === me.id ? ' mine' : '');
+    li.innerHTML = `<div class="who"></div><div class="txt"></div><div class="time"></div>`;
+    li.querySelector('.who').textContent = msg.user_name;
+    li.querySelector('.txt').textContent = msg.text;
+    li.querySelector('.time').textContent = fmtTime(msg.created_at);
+    $('#chat-list').appendChild(li);
+    $('#chat-list').scrollTop = $('#chat-list').scrollHeight;
+  }
+
+  $('#chat-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $('#chat-input');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    await api('/api/messages', { method: 'POST', body: { text } });
+  });
+
+  // ================= FOTOS =================
+  async function loadPhotos() {
+    const { photos } = await api('/api/photos');
+    $('#photo-feed').innerHTML = '';
+    photos.forEach(prependPhoto);
+  }
+
+  function prependPhoto(p) {
+    const existing = document.querySelector(`[data-photo-id="${p.id}"]`);
+    if (existing) return;
+    const card = document.createElement('div');
+    card.className = 'photo-card';
+    card.dataset.photoId = p.id;
+    card.innerHTML = `
+      <img src="/uploads/${encodeURIComponent(p.filename)}" alt="">
+      <div class="photo-body">
+        <span class="who"></span>
+        <div class="caption"></div>
+        <div class="time"></div>
+      </div>
+    `;
+    card.querySelector('.who').textContent = p.user_name;
+    card.querySelector('.caption').textContent = p.caption || '';
+    card.querySelector('.time').textContent = fmtTime(p.created_at);
+    if (p.user_id === me.id) {
+      const del = document.createElement('button');
+      del.className = 'del-btn'; del.textContent = '🗑️';
+      del.addEventListener('click', async () => {
+        await api('/api/photos/' + p.id, { method: 'DELETE' });
+        card.remove();
+      });
+      card.querySelector('.photo-body').appendChild(del);
+    }
+    $('#photo-feed').prepend(card);
+  }
+
+  $('#new-photo-btn').addEventListener('click', () => $('#photo-modal').classList.remove('hidden'));
+  $('#photo-cancel').addEventListener('click', () => $('#photo-modal').classList.add('hidden'));
+  $('#photo-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const file = $('#photo-file').files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('photo', file);
+    fd.append('caption', $('#photo-caption').value);
+    await api('/api/photos', { method: 'POST', body: fd });
+    $('#photo-modal').classList.add('hidden');
+    $('#photo-form').reset();
+  });
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+})();

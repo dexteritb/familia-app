@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Família</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Tela de login/registro -->
+<div id="auth-screen" class="screen">
+  <div class="auth-card">
+    <h1>👨‍👩‍👧‍👦 Família</h1>
+    <p class="subtitle">Localização, agenda, chat e fotos da família</p>
+
+    <div class="tabs-switch">
+      <button id="tab-login" class="switch-btn active">Entrar</button>
+      <button id="tab-register" class="switch-btn">Criar conta</button>
+    </div>
+
+    <form id="login-form" class="auth-form">
+      <input type="text" id="login-username" placeholder="Usuário" autocomplete="username" required>
+      <input type="password" id="login-password" placeholder="Senha" autocomplete="current-password" required>
+      <button type="submit">Entrar</button>
+      <div class="error" id="login-error"></div>
+    </form>
+
+    <form id="register-form" class="auth-form hidden">
+      <input type="text" id="reg-name" placeholder="Seu nome" required>
+      <input type="text" id="reg-username" placeholder="Usuário (sem espaços)" required>
+      <input type="password" id="reg-password" placeholder="Senha" required>
+      <input type="text" id="reg-code" placeholder="Código da família" required>
+      <button type="submit">Criar conta</button>
+      <div class="error" id="register-error"></div>
+    </form>
+  </div>
+</div>
+
+<!-- App principal -->
+<div id="app-screen" class="screen hidden">
+  <header class="app-header">
+    <div class="header-left">
+      <span class="avatar" id="me-avatar"></span>
+      <span id="me-name"></span>
+    </div>
+    <button id="logout-btn" class="icon-btn" title="Sair">⏻</button>
+  </header>
+
+  <main id="views">
+    <!-- Localização -->
+    <section id="view-location" class="view">
+      <div class="view-header">
+        <h2>Localização</h2>
+        <button id="checkin-btn" class="primary-btn">📍 Atualizar meu local</button>
+      </div>
+      <div id="location-map"></div>
+      <ul id="location-list" class="location-list"></ul>
+    </section>
+
+    <!-- Agenda -->
+    <section id="view-agenda" class="view hidden">
+      <div class="view-header">
+        <h2>Agenda</h2>
+        <button id="new-event-btn" class="primary-btn">+ Evento</button>
+      </div>
+      <div class="agenda-filter">
+        <button class="filter-btn active" data-filter="all">Todos</button>
+        <button class="filter-btn" data-filter="shared">Da família</button>
+        <button class="filter-btn" data-filter="mine">Só meus</button>
+      </div>
+      <ul id="event-list" class="event-list"></ul>
+    </section>
+
+    <!-- Chat -->
+    <section id="view-chat" class="view hidden">
+      <div class="view-header"><h2>Chat da família</h2></div>
+      <ul id="chat-list" class="chat-list"></ul>
+      <form id="chat-form" class="chat-form">
+        <input type="text" id="chat-input" placeholder="Escreva uma mensagem…" autocomplete="off">
+        <button type="submit">Enviar</button>
+      </form>
+    </section>
+
+    <!-- Fotos -->
+    <section id="view-photos" class="view hidden">
+      <div class="view-header">
+        <h2>Fotos</h2>
+        <button id="new-photo-btn" class="primary-btn">📷 Postar foto</button>
+      </div>
+      <div id="photo-feed" class="photo-feed"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-view="location"><span>📍</span>Local</button>
+    <button class="nav-btn" data-view="agenda"><span>🗓️</span>Agenda</button>
+    <button class="nav-btn" data-view="chat"><span>💬</span>Chat</button>
+    <button class="nav-btn" data-view="photos"><span>🖼️</span>Fotos</button>
+  </nav>
+</div>
+
+<!-- Modal: novo evento -->
+<div id="event-modal" class="modal hidden">
+  <div class="modal-card">
+    <h3>Novo evento</h3>
+    <form id="event-form">
+      <input type="text" id="event-title" placeholder="Título" required>
+      <input type="date" id="event-date" required>
+      <input type="time" id="event-time">
+      <textarea id="event-notes" placeholder="Observações (opcional)"></textarea>
+      <label class="radio-row">
+        <input type="radio" name="event-visibility" value="shared" checked> Visível para toda a família
+      </label>
+      <label class="radio-row">
+        <input type="radio" name="event-visibility" value="private"> Só para mim
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="event-cancel" class="secondary-btn">Cancelar</button>
+        <button type="submit" class="primary-btn">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: nova foto -->
+<div id="photo-modal" class="modal hidden">
+  <div class="modal-card">
+    <h3>Nova foto</h3>
+    <form id="photo-form">
+      <input type="file" id="photo-file" accept="image/*" required>
+      <input type="text" id="photo-caption" placeholder="Legenda (opcional)">
+      <div class="modal-actions">
+        <button type="button" id="photo-cancel" class="secondary-btn">Cancelar</button>
+        <button type="submit" class="primary-btn">Postar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal: check-in de local -->
+<div id="checkin-modal" class="modal hidden">
+  <div class="modal-card">
+    <h3>Meu local agora</h3>
+    <p class="hint">Usamos a localização do seu celular (se você permitir) ou você pode digitar manualmente.</p>
+    <div id="checkin-status" class="hint"></div>
+    <form id="checkin-form">
+      <input type="text" id="checkin-label" placeholder="Ex: Em casa, Saborey, Mercado…" required>
+      <div class="modal-actions">
+        <button type="button" id="checkin-cancel" class="secondary-btn">Cancelar</button>
+        <button type="submit" class="primary-btn">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
