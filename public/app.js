@@ -448,24 +448,41 @@
   });
   $('#event-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const visibility = document.querySelector('input[name=event-visibility]:checked').value;
-    const recurrence = $('#event-recurrence').value;
-    await api('/api/events', {
-      method: 'POST',
-      body: {
-        title: $('#event-title').value,
-        date: $('#event-date').value,
-        time: $('#event-time').value,
-        notes: $('#event-notes').value,
-        visibility,
-        recurrence,
-        adjustBusinessDay: recurrence === 'monthly' ? $('#event-adjust').checked : false
-      }
-    });
-    $('#event-modal').classList.add('hidden');
-    $('#event-form').reset();
-    $('#event-adjust-row').classList.add('hidden');
-    await loadEvents();
+    const errorEl = $('#event-error');
+    const saveBtn = $('#event-save');
+    errorEl.classList.add('hidden');
+    errorEl.textContent = '';
+    saveBtn.disabled = true;
+    const textoOriginal = saveBtn.textContent;
+    saveBtn.textContent = 'Salvando…';
+    try {
+      const visibility = document.querySelector('input[name=event-visibility]:checked').value;
+      const recurrence = $('#event-recurrence').value;
+      await api('/api/events', {
+        method: 'POST',
+        body: {
+          title: $('#event-title').value,
+          date: $('#event-date').value,
+          time: $('#event-time').value,
+          notes: $('#event-notes').value,
+          visibility,
+          recurrence,
+          adjustBusinessDay: recurrence === 'monthly' ? $('#event-adjust').checked : false
+        }
+      });
+      $('#event-modal').classList.add('hidden');
+      $('#event-form').reset();
+      $('#event-adjust-row').classList.add('hidden');
+      await loadEvents();
+    } catch (err) {
+      // Antes essa falha ficava muda (parecia que o botão não fazia nada). Agora mostra o motivo.
+      const msgs = { campos_faltando: 'Preencha pelo menos o título e a data.', not_authenticated: 'Sua sessão caiu — atualize a página e entre de novo.' };
+      errorEl.textContent = msgs[err.message] || 'Não foi possível salvar o evento. Tenta de novo?';
+      errorEl.classList.remove('hidden');
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = textoOriginal;
+    }
   });
 
   // ================= CHAT =================
