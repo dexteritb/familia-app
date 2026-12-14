@@ -426,14 +426,30 @@
 
   // Pede permissão de notificação na 1ª interação (em navegador que suporta; no iPhone só
   // funciona se o app estiver instalado na tela de início — mesmo sem isso, o som e a
-  // vibração funcionam com o app aberto).
-  function pedirPermissaoNotificacao() {
+  // vibração funcionam com o app aberto). Também "destrava" o áudio: o celular só deixa tocar
+  // som programado se ele já tiver sido iniciado dentro de um toque da pessoa — se o alarme
+  // criasse o AudioContext só na hora de tocar (disparado por um timer, sem toque nenhum),
+  // o som ficava mudo. Por isso cria e já toca um som bem curtinho aqui, no primeiro toque.
+  function primeiraInteracao() {
     if (window.Notification && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});
     }
-    document.removeEventListener('click', pedirPermissaoNotificacao);
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.0001; // praticamente inaudível, só pra destravar o áudio
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.05);
+    } catch (e) {}
+    document.removeEventListener('click', primeiraInteracao);
+    document.removeEventListener('touchend', primeiraInteracao);
   }
-  document.addEventListener('click', pedirPermissaoNotificacao, { once: true });
+  document.addEventListener('click', primeiraInteracao, { once: true });
+  document.addEventListener('touchend', primeiraInteracao, { once: true });
 
   function agendarAlarmes(events) {
     // Limpa os alarmes agendados antes (evita duplicar quando a lista é recarregada).
