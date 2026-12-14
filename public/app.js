@@ -192,34 +192,57 @@
   // visível (sair e voltar, trocar de app e retornar, etc.) — o mais perto que dá de
   // "acordar sozinho" sem um app nativo.
   let autoLocationTimer = null;
+  let watchId = null;
+  let ultimoEnvioLoc = 0;
+  function enviarLocalizacao(pos) {
+    const agora = Date.now();
+    if (agora - ultimoEnvioLoc < 20 * 1000) return; // evita mandar demais (watchPosition pode disparar muito rápido)
+    ultimoEnvioLoc = agora;
+    api('/api/location', {
+      method: 'POST',
+      body: {
+        lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy,
+        // Velocidade em m/s, quando o GPS consegue estimar (ajuda o avatar automático a saber
+        // se a pessoa está parada, andando ou em veículo). null quando não tem essa info.
+        speed: typeof pos.coords.speed === 'number' ? pos.coords.speed : null
+      }
+    }).catch(() => {});
+  }
   function silentLocationUpdate() {
     if (!me || !navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        api('/api/location', {
-          method: 'POST',
-          body: {
-            lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy,
-            // Velocidade em m/s, quando o GPS consegue estimar (ajuda o avatar automático a saber
-            // se a pessoa está parada, andando ou em veículo). null quando não tem essa info.
-            speed: typeof pos.coords.speed === 'number' ? pos.coords.speed : null
-          }
-        }).catch(() => {});
-      },
+      enviarLocalizacao,
       () => { /* sem permissão ou sem sinal: ignora silenciosamente */ },
-      { enableHighAccuracy: false, maximumAge: 2 * 60 * 1000, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: 30 * 1000, timeout: 15000 }
+    );
+  }
+  function pararWatch() {
+    if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+  }
+  function iniciarWatch() {
+    if (!me || !navigator.geolocation || watchId != null) return;
+    // Rastreamento contínuo enquanto a tela estiver aberta: atualiza assim que a pessoa se move,
+    // em vez de só perguntar de tempos em tempos — é o que dá pra fazer num app pelo navegador
+    // (o iPhone não deixa rodar em segundo plano de verdade sem ser app nativo instalado).
+    watchId = navigator.geolocation.watchPosition(
+      enviarLocalizacao,
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 15 * 1000, timeout: 20000 }
     );
   }
   function setupAutoLocation() {
     silentLocationUpdate(); // ao abrir o app
+    iniciarWatch();
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') silentLocationUpdate();
+      if (document.visibilityState === 'visible') { silentLocationUpdate(); iniciarWatch(); }
+      else { pararWatch(); } // economiza bateria quando a tela não está em uso
     });
-    window.addEventListener('pageshow', () => silentLocationUpdate());
+    window.addEventListener('pageshow', () => { silentLocationUpdate(); iniciarWatch(); });
     if (autoLocationTimer) clearInterval(autoLocationTimer);
     autoLocationTimer = setInterval(() => {
+      // reforço: se o watchPosition não disparar nesse aparelho, isso garante uma atualização
       if (document.visibilityState === 'visible') silentLocationUpdate();
-    }, 10 * 60 * 1000); // a cada 10min, enquanto o app estiver aberto na tela
+    }, 2 * 60 * 1000); // a cada 2min, enquanto o app estiver aberto na tela
   }
 
   $('#logout-btn').addEventListener('click', async () => {
