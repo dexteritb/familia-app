@@ -207,6 +207,18 @@
   </div>
 </div>
 
+<!-- Alarme: aparece quando chega a hora de um evento -->
+<div id="alarm-banner" class="alarm-banner hidden">
+  <div class="alarm-card">
+    <div class="alarm-emoji">⏰</div>
+    <div class="alarm-text">
+      <strong id="alarm-title"></strong>
+      <span id="alarm-time"></span>
+    </div>
+    <button type="button" id="alarm-stop" class="primary-btn">Parar</button>
+  </div>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="app.js"></script>

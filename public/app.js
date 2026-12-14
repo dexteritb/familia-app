@@ -374,6 +374,90 @@
     const { events } = await api('/api/events');
     eventsCache = events;
     renderEvents();
+    agendarAlarmes(events);
+  }
+
+  // ---------- alarme sonoro dos eventos ----------
+  // Enquanto o app estiver aberto (ou a aba em 2º plano no computador), toca um alarme na
+  // hora marcada do evento. Reagenda toda vez que a lista de eventos é recarregada, pra não
+  // duplicar e pra já pegar eventos novos/editados.
+  const alarmesAgendados = new Map(); // eventId -> timeoutId
+  let audioCtx = null;
+  let alarmeTocando = null; // intervalId do loop de som, enquanto a pessoa não aperta "Parar"
+
+  function tocarBipe() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const agora = audioCtx.currentTime;
+      [0, 0.35, 0.7].forEach((offset) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.frequency.value = 880;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        const t = agora + offset;
+        gain.gain.setValueAtTime(0.35, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+        osc.start(t);
+        osc.stop(t + 0.3);
+      });
+    } catch (e) {}
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  }
+
+  function dispararAlarme(evento) {
+    $('#alarm-title').textContent = evento.title;
+    $('#alarm-time').textContent = (evento.time ? `às ${evento.time}` : 'hoje') + (evento.notes ? ' — ' + evento.notes : '');
+    $('#alarm-banner').classList.remove('hidden');
+    tocarBipe();
+    if (alarmeTocando) clearInterval(alarmeTocando);
+    alarmeTocando = setInterval(tocarBipe, 4000); // repete até a pessoa apertar "Parar"
+    if (window.Notification && Notification.permission === 'granted') {
+      try { new Notification(`⏰ ${evento.title}`, { body: evento.notes || 'Hora marcada chegou!' }); } catch (e) {}
+    }
+    try { window.webkit?.messageHandlers?.familia?.postMessage({ acao: 'alarme', titulo: evento.title }); } catch (e) {}
+  }
+
+  $('#alarm-stop')?.addEventListener('click', () => {
+    if (alarmeTocando) { clearInterval(alarmeTocando); alarmeTocando = null; }
+    $('#alarm-banner').classList.add('hidden');
+  });
+
+  // Pede permissão de notificação na 1ª interação (em navegador que suporta; no iPhone só
+  // funciona se o app estiver instalado na tela de início — mesmo sem isso, o som e a
+  // vibração funcionam com o app aberto).
+  function pedirPermissaoNotificacao() {
+    if (window.Notification && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+    document.removeEventListener('click', pedirPermissaoNotificacao);
+  }
+  document.addEventListener('click', pedirPermissaoNotificacao, { once: true });
+
+  function agendarAlarmes(events) {
+    // Limpa os alarmes agendados antes (evita duplicar quando a lista é recarregada).
+    alarmesAgendados.forEach((id) => clearTimeout(id));
+    alarmesAgendados.clear();
+    const agora = Date.now();
+    const JANELA_MAX = 20 * 60 * 60 * 1000; // só agenda o que acontece nas próximas 20h; o resto é pego no próximo recarregamento
+    events.forEach((ev) => {
+      if (!ev.time || !ev.effective_date) return; // sem hora marcada, não dá pra tocar alarme
+      const horario = new Date(`${ev.effective_date}T${ev.time}:00`);
+      const faltam = horario.getTime() - agora;
+      if (faltam <= 0 || faltam > JANELA_MAX) return;
+      const id = setTimeout(() => dispararAlarme(ev), faltam);
+      alarmesAgendados.set(ev.id, id);
+    });
+    // Manda pro app nativo do iPhone (quando existir) agendar notificações de verdade do
+    // sistema, que disparam mesmo com o app fechado — o alarme sonoro acima só funciona com
+    // a página aberta. Manda todos os eventos com hora marcada, não só os das próximas 20h.
+    try {
+      const comHora = events.filter(ev => ev.time && ev.effective_date).map(ev => ({
+        id: ev.id, title: ev.title, date: ev.effective_date, time: ev.time, notes: ev.notes || ''
+      }));
+      window.webkit?.messageHandlers?.familia?.postMessage({ acao: 'eventos', lista: comHora });
+    } catch (e) {}
   }
 
   $$('.filter-btn').forEach(btn => {

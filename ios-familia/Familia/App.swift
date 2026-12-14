@@ -4,6 +4,7 @@
 import SwiftUI
 import WebKit
 import CoreLocation
+import UserNotifications
 
 let SERVIDOR = URL(string: "https://familia-app-mznd.onrender.com")!
 let FUNDO = UIColor(red: 0.969, green: 0.973, blue: 0.973, alpha: 1) // mesmo tom de fundo do app web
@@ -84,10 +85,16 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
                 if let c = cookies.first(where: { $0.name == "familia_session" }) {
                     Rastreio.shared.guardarCookie("\(c.name)=\(c.value)")
                     Rastreio.shared.pedirPermissao()
+                    Alarmes.pedirPermissao()
                 }
             }
         case "saiu":
             Rastreio.shared.guardarCookie(nil)
+        case "eventos":
+            // A página manda a lista de eventos (com hora marcada) toda vez que recarrega a
+            // agenda. Reagenda as notificações locais do sistema — essas disparam mesmo com
+            // o app fechado, diferente do alarme sonoro que só toca com a página aberta.
+            if let lista = d["lista"] as? [[String: Any]] { Alarmes.reagendar(lista) }
         default: break
         }
     }
@@ -231,5 +238,44 @@ final class Rastreio: NSObject, CLLocationManagerDelegate {
                 DispatchQueue.main.async { self.guardarCookie(nil) } // sessão expirou/saiu: para de mandar
             }
         }.resume()
+    }
+}
+
+/// Notificações locais dos eventos da agenda — disparam na hora marcada mesmo com o app
+/// fechado ou o iPhone bloqueado, diferente do alarme sonoro da página (que só toca com
+/// o app aberto). A página manda a lista toda vez que a agenda recarrega; aqui a gente
+/// substitui tudo que tinha agendado pelo que chegou de novo.
+enum Alarmes {
+    private static let prefixo = "evento-"
+
+    static func pedirPermissao() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    static func reagendar(_ lista: [[String: Any]]) {
+        let centro = UNUserNotificationCenter.current()
+        centro.getPendingNotificationRequests { pendentes in
+            let idsAntigos = pendentes.map(\.identifier).filter { $0.hasPrefix(prefixo) }
+            centro.removePendingNotificationRequests(withIdentifiers: idsAntigos)
+
+            let formatador = DateFormatter()
+            formatador.dateFormat = "yyyy-MM-dd HH:mm"
+            formatador.timeZone = TimeZone.current
+
+            for item in lista {
+                guard let id = item["id"], let titulo = item["title"] as? String,
+                      let data = item["date"] as? String, let hora = item["time"] as? String,
+                      let quando = formatador.date(from: "\(data) \(hora)"), quando > Date() else { continue }
+
+                let comp = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: quando)
+                let conteudo = UNMutableNotificationContent()
+                conteudo.title = "⏰ \(titulo)"
+                conteudo.body = (item["notes"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Hora marcada chegou!"
+                conteudo.sound = .default
+                let gatilho = UNCalendarNotificationTrigger(dateMatching: comp, repeats: false)
+                let pedido = UNNotificationRequest(identifier: "\(prefixo)\(id)", content: conteudo, trigger: gatilho)
+                centro.add(pedido, withCompletionHandler: nil)
+            }
+        }
     }
 }
