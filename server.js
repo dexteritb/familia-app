@@ -184,6 +184,9 @@ app.post('/api/me/home', ...auth(async (req, res) => {
 app.post('/api/location', ...auth(async (req, res) => {
   const { lat, lng, label, accuracy, speed } = req.body || {};
   const now = new Date().toISOString();
+  // Pega a posição anterior ANTES de sobrescrever — serve de reserva pra calcular a velocidade
+  // quando o aparelho não manda (comum em computador, sem GPS de verdade, só wifi).
+  const anterior = await db.get('SELECT lat, lng, updated_at FROM locations WHERE user_id = ?', [req.user.id]);
   // Atualizações automáticas (só GPS, sem label) não apagam o texto do local que a pessoa escolheu.
   await db.run(`
     INSERT INTO locations (user_id, lat, lng, label, accuracy, updated_at)
@@ -195,9 +198,18 @@ app.post('/api/location', ...auth(async (req, res) => {
   const payload = { userId: req.user.id, lat, lng, label: row?.label ?? label ?? null, accuracy, updated_at: now };
   io.emit('location:update', payload);
 
-  // Bonequinho automático, só pra quem está no modo "auto" e mandou velocidade e posição válidas.
-  if (req.user.avatar_mode === 'auto' && typeof lat === 'number' && typeof lng === 'number' && typeof speed === 'number') {
-    const speedKmh = speed < 0 ? null : speed * 3.6; // speed chega em m/s (padrão do GPS)
+  // Bonequinho automático, só pra quem está no modo "auto" e mandou posição válida.
+  if (req.user.avatar_mode === 'auto' && typeof lat === 'number' && typeof lng === 'number') {
+    let speedKmh = typeof speed === 'number' && speed >= 0 ? speed * 3.6 : null; // speed chega em m/s
+    if (speedKmh == null && anterior && anterior.lat != null && anterior.lng != null) {
+      // Sem velocidade do aparelho (comum em computador): calcula pela distância até a posição
+      // anterior dividida pelo tempo entre as duas atualizações.
+      const segundos = (new Date(now) - new Date(anterior.updated_at)) / 1000;
+      if (segundos >= 5 && segundos <= 30 * 60) {
+        const metros = distanciaMetros(lat, lng, anterior.lat, anterior.lng);
+        speedKmh = (metros / segundos) * 3.6;
+      }
+    }
     const pertoDeCasa = req.user.home_lat != null && req.user.home_lng != null &&
       distanciaMetros(lat, lng, req.user.home_lat, req.user.home_lng) <= 150;
     const novoAvatar = avatarAutomatico({ speedKmh, hour: horaLocalCuiaba(), pertoDeCasa });
